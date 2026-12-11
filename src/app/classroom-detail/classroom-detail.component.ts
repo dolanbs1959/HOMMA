@@ -30,12 +30,11 @@ export class ClassroomDetailComponent implements OnInit {
       this.residentData = history.state['residentData'] || null;
       this.classRecord = history.state['classRecord'] || null;
     }
-    this.participantId = this.classRecord?.classId
-      || this.classRecord?.['51']?.value
-      || this.classRecord?.['51']
-      || this.residentData?.recordNumber2?.value
+    this.participantId = this.residentData?.recordNumber2?.value
       || this.residentData?.recordNumber2
       || this.residentData?.recordNumber
+      || this.residentData?.recordId
+      || this.residentData?.id
       || '';
   }
 

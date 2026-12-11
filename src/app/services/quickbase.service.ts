@@ -655,7 +655,7 @@ export class QuickbaseService {
     const body = {
       from: this.registrationTableId,
       select: [3, 16, 47, 51],
-      where: `{47.EX.'${escapedId}'}AND{16.EX.'Registered'}`,
+      where: `{47.EX.'${escapedId}'}`,
       options: {
         skip: 0,
         top: 0,
