@@ -1437,6 +1437,43 @@ insertActivity(activityData: any): Observable<any> {
     return this.callQuickbaseProxy('POST', endpoint, body);
   }
 
+  // Recent Observation Reports for a participant (Observation Report table).
+  // Staff-only data — callers must gate retrieval on an authorized House
+  // Leader / staff session; participant logins must never call this.
+  getRecentObservations(participantRecordId: string | number, days: number = 60): Observable<any[]> {
+    const id = String(participantRecordId ?? '').trim();
+    if (!id) {
+      return of([]);
+    }
+    const escapedId = this.escapeForQuickbase(id);
+    // Local-date cutoff so "including today" is measured in the user's timezone
+    const cutoffDate = new Date();
+    cutoffDate.setDate(cutoffDate.getDate() - days);
+    const cutoff = `${cutoffDate.getFullYear()}-${String(cutoffDate.getMonth() + 1).padStart(2, '0')}-${String(cutoffDate.getDate()).padStart(2, '0')}`;
+
+    this.trackApiCall('getRecentObservations');
+    const body = {
+      from: this.qryObservationTableID,
+      select: [3, 312, 6, 7, 8, 10],
+      where: `{194.EX.'${escapedId}'}AND{312.OAF.'${cutoff}'}`,
+      sortBy: [
+        {
+          fieldId: 312,
+          order: 'DESC'
+        }
+      ],
+      options: {
+        skip: 0,
+        top: 0,
+        compareWithAppLocalTime: false
+      }
+    };
+
+    return this.callQuickbaseProxy('POST', 'query', body).pipe(
+      map((response: any) => response?.data || [])
+    );
+  }
+
   //Login to Quickbase and query the Staff table to return the HL and House name.
   //
   // Staff FIDs (after removal of the Staff -> Participants relationship):

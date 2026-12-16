@@ -36,6 +36,21 @@ export class ResidentDetailComponent  implements OnInit, OnDestroy {
   get isHouseLeader(): boolean {
     return this.quickbaseService.isHouseLeaderSession;
   }
+
+  // Observation reports are staff-only data. Display (and retrieval) is
+  // restricted to House Leader / staff sessions viewing a resident record —
+  // never to a participant login or the staff-profile view. A regular
+  // participant login is also blocked at the session level so a stale or
+  // deep-linked route can't leak observations when the isResident flag was
+  // never populated; Senior Staff participant logins remain authorized.
+  get canViewObservations(): boolean {
+    if (!this.residentData || this.isResident || this.isStaff) {
+      return false;
+    }
+    const info = this.userService.getParticipantInfo();
+    const isParticipantLogin = !!(info && (info.recordId || info.email));
+    return !isParticipantLogin || info.isStaff === true;
+  }
   timeClockEnabled: boolean = false;
   timeEntryStatus: string = '';
   steReady: boolean = false;
@@ -51,6 +66,14 @@ export class ResidentDetailComponent  implements OnInit, OnDestroy {
   breaksTodayText: string = '';
   private punchTimeline: { type: string; ts: Date }[] = [];
   announcements: any[] = [];
+  // Recent Observations card state (staff/HL sessions viewing a resident only)
+  recentObservations: {
+    id: any; date: any; status: string; type: string;
+    entries: { kind: 'observation' | 'resolution'; header: string; body: string }[];
+  }[] = [];
+  observationsLoading: boolean = false;
+  observationsError: boolean = false;
+  private observationsLoadedFor: string = '';
   // Search session state
   searchSessionExists: boolean = false;
   searchResults: any[] = [];
@@ -113,6 +136,165 @@ export class ResidentDetailComponent  implements OnInit, OnDestroy {
         this.staffPhoto = this.photoStorageService.getSafeSrc(photo, cacheKey) || photo;
       }
     });
+  }
+
+  // Load the participant's recent Observation Reports for the read-only card.
+  // Gated by canViewObservations — never fires for participant logins. Deduped
+  // by participant id so repeated residentData emissions don't refetch;
+  // refreshRecentObservations clears the dedup key to reload on page re-entry.
+  private loadRecentObservations(): void {
+    if (this.observationsLoading || !this.canViewObservations) {
+      return;
+    }
+    const pid = String(
+      this.residentData?.recordNumber2?.value ?? this.residentData?.recordNumber2 ??
+      this.residentData?.recordNumber ?? this.residentData?.id ?? ''
+    ).trim();
+    if (!pid || this.observationsLoadedFor === pid) {
+      return;
+    }
+    this.observationsLoadedFor = pid;
+    this.observationsLoading = true;
+    this.observationsError = false;
+    this.quickbaseService.getRecentObservations(pid).subscribe({
+      next: (records: any[]) => {
+        this.recentObservations = (records || []).map((r: any) => {
+          const parsed = this.parseQbDate(r?.[312]);
+          const recordDate = parsed instanceof Date && !isNaN(parsed.getTime()) ? parsed : null;
+          return {
+            id: r?.[3]?.value ?? r?.[3],
+            date: recordDate || (typeof parsed === 'number' ? parsed : null),
+            status: this.quickbaseService.normalizeFieldToString(r?.[6]),
+            type: this.quickbaseService.normalizeFieldToString(r?.[7]),
+            entries: this.mergeLogEntries(
+              this.parseLogEntries(this.quickbaseService.normalizeFieldToString(r?.[8]), 'observation'),
+              this.parseLogEntries(this.quickbaseService.normalizeFieldToString(r?.[10]), 'resolution'),
+              recordDate
+            )
+          };
+        });
+        this.observationsLoading = false;
+      },
+      error: (error: any) => {
+        console.error('Failed to load recent observations', error);
+        this.recentObservations = [];
+        this.observationsLoading = false;
+        this.observationsError = true;
+      }
+    });
+  }
+
+  private refreshRecentObservations(): void {
+    if (!this.observationsLoading) {
+      this.observationsLoadedFor = '';
+    }
+    this.loadRecentObservations();
+  }
+
+  // Split a Quickbase "log entries" text field into individual entries. Each
+  // logged entry is headed by a bracketed timestamp+author marker such as
+  // '[12-15-2025 9:04 AM Jane Doe]'. Text before the first marker (or the whole
+  // field when no marker exists) is kept as an untimestamped entry rather than
+  // dropped. Line breaks inside each entry body are preserved.
+  private parseLogEntries(raw: string, kind: 'observation' | 'resolution'): { kind: 'observation' | 'resolution'; ts: Date | null; header: string; body: string }[] {
+    const text = String(raw || '');
+    const out: { kind: 'observation' | 'resolution'; ts: Date | null; header: string; body: string }[] = [];
+    if (!text.trim()) {
+      return out;
+    }
+    // A log header is a bracketed block that opens with a timestamp:
+    // '[12-15-2025 9:04 AM Jane Doe]'. Bracketed text that doesn't start with
+    // a valid timestamp+author stays as ordinary text inside the entry body.
+    const headerRe = /\[\s*(\d{1,2}[-/]\d{1,2}[-/]\d{4}[^\]]*)\]/g;
+    const matches: { index: number; len: number; inner: string; ts: Date }[] = [];
+    let m: RegExpExecArray | null;
+    while ((m = headerRe.exec(text)) !== null) {
+      const ts = this.parseLogHeaderTimestamp(m[1]);
+      if (ts) {
+        matches.push({ index: m.index, len: m[0].length, inner: m[1].trim(), ts });
+      }
+    }
+    if (matches.length === 0) {
+      out.push({ kind, ts: null, header: '', body: text.trim() });
+      return out;
+    }
+    const preamble = text.slice(0, matches[0].index).trim();
+    if (preamble) {
+      out.push({ kind, ts: null, header: '', body: preamble });
+    }
+    matches.forEach((mm, i) => {
+      const end = i + 1 < matches.length ? matches[i + 1].index : text.length;
+      out.push({ kind, ts: mm.ts, header: mm.inner, body: text.slice(mm.index + mm.len, end).trim() });
+    });
+    return out;
+  }
+
+  // Extract a Date from the inside of a log header bracket. Accepts
+  // 'MM-DD-YYYY' (or M/D/YYYY with slashes) plus an optional 'h:mm[:ss] AM/PM'
+  // — 24-hour time is assumed when no AM/PM follows. Returns null when the
+  // components are out of range or no author text follows the timestamp, so
+  // malformed or bare-date brackets stay as ordinary text.
+  private parseLogHeaderTimestamp(inner: string): Date | null {
+    const m = /^\s*(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([AaPp])\.?[Mm]\.?)?)?/.exec(inner);
+    if (!m) {
+      return null;
+    }
+    const mo = +m[1], d = +m[2], y = +m[3];
+    let h = 0, min = 0, s = 0;
+    if (m[4] !== undefined) {
+      h = +m[4];
+      min = +m[5];
+      s = m[6] ? +m[6] : 0;
+      if (m[7]) {
+        const pm = m[7].toLowerCase() === 'p';
+        if (h === 12) {
+          h = pm ? 12 : 0;
+        } else if (pm) {
+          h += 12;
+        }
+      }
+    }
+    if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || min > 59 || s > 59) {
+      return null;
+    }
+    // A real log header always carries the author's name after the timestamp;
+    // a bare '[12-15-2025]' in prose is not an entry marker.
+    const remainder = inner.slice(m.index + m[0].length).replace(/^[\s\-–—:,.]+/, '').trim();
+    if (!remainder) {
+      return null;
+    }
+    const ts = new Date(y, mo - 1, d, h, min, s);
+    return isNaN(ts.getTime()) ? null : ts;
+  }
+
+  // Merge observation + resolution entries into one chronological list,
+  // oldest first. Untimestamped entries are retained and ordered at the
+  // record's own date; equal keys keep insertion order (observation entries
+  // were added first), so a resolution never precedes its own observation.
+  private mergeLogEntries(
+    observationEntries: { kind: 'observation' | 'resolution'; ts: Date | null; header: string; body: string }[],
+    resolutionEntries: { kind: 'observation' | 'resolution'; ts: Date | null; header: string; body: string }[],
+    recordDate: Date | null
+  ): { kind: 'observation' | 'resolution'; header: string; body: string }[] {
+    const fallback = recordDate ? recordDate.getTime() : 0;
+    return [...observationEntries, ...resolutionEntries]
+      .map(e => ({ kind: e.kind, header: e.header, body: e.body, sortKey: e.ts ? e.ts.getTime() : fallback }))
+      .sort((a, b) => a.sortKey - b.sortKey)
+      .map(({ sortKey, ...e }) => e);
+  }
+
+  // Quickbase date fields arrive as 'YYYY-MM-DD' (or occasionally 'MM-DD-YYYY').
+  // Parse them as a local date so the `date` pipe doesn't shift the day due to
+  // UTC-midnight interpretation.
+  private parseQbDate(value: any): any {
+    const s = typeof value === 'string' ? value : (value && typeof value === 'object' ? value.value : value);
+    if (typeof s === 'string') {
+      let m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+      if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+      m = /^(\d{2})-(\d{2})-(\d{4})$/.exec(s);
+      if (m) return new Date(+m[3], +m[1] - 1, +m[2]);
+    }
+    return s;
   }
 
   async presentResidentActions(resident: any, isPending: boolean = false) {
@@ -550,6 +732,7 @@ addObservationReport() {
         this.searchResults = state.searchResults || [];
         this.searchQuery = state.searchQuery || '';
       }
+      this.loadRecentObservations();
       // console.log('Resident Data from state:', this.residentData); // Log the resident data from state
       // console.log('House Name:', this.theHouseName); // Log the house name
       // console.log('House Leader Name:', this.houseLeaderName); // Log the house leader name
@@ -573,6 +756,7 @@ addObservationReport() {
               const safe = this.photoStorageService.getSafeSrc(found.residentPhoto, found?.recordNumber2?.value) || undefined;
               this.residentPhoto = safe || this.residentPhoto;
               try { if (safe) found.residentPhoto = safe; } catch (e) {}
+              this.loadRecentObservations();
               // console.log('Resident Data (found by id):', this.residentData);
             }
           } else if (data && typeof data === 'object') {
@@ -583,6 +767,7 @@ addObservationReport() {
               const safe2 = this.photoStorageService.getSafeSrc(data.residentPhoto, data?.recordNumber2?.value) || undefined;
               this.residentPhoto = safe2 || this.residentPhoto;
               try { if (safe2) data.residentPhoto = safe2; } catch (e) {}
+              this.loadRecentObservations();
               // console.log('Resident Data (matched object):', this.residentData);
             }
           }
@@ -641,6 +826,11 @@ addObservationReport() {
     const last = this.quickbaseService.getLastResidentSearch();
     const staff = this.userService.getParticipantInfo();
     this.residentSearch?.restoreFromCache();
+    // Refetch when returning to this page (new observations may have been
+    // filed while away). No-op while a load is already in flight and for
+    // participant logins, and under plain <router-outlet> this hook never
+    // fires — the component is then recreated and ngOnInit performs the load.
+    this.refreshRecentObservations();
   }
 
   /**

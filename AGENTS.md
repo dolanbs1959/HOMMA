@@ -124,6 +124,40 @@ AND {326.EX.'Incomplete'}`. Select: [3, 326, 32, 8, 36, 47, 15, 263].
   evidence: `getResidents`/`getPendingArrivals` filter `{692.EX.<Staff FID 3>}`).
   `resident-detail` falls back to it for Transport FID 42 — mapping unchanged.
 
+### Implemented: resident-detail Recent Observations card (read-only)
+- "Recent Observations (Last 60 Days)" ion-card renders directly below the Vitals
+  (participant details) card on `resident-detail`
+- `quickbaseService.getRecentObservations(participantRecordId, days=60)` queries the
+  Observation Report table (`qryObservationTableID` = bqwfwxhsy):
+  `{194.EX.'<participant RID>'}AND{312.OAF.'<YYYY-MM-DD local cutoff>'}`,
+  select [3, 312, 6, 7, 8, 10], sortBy FID 312 DESC
+- Observation Report FIDs: 3 = Record ID, 194 = Related Participant (participant
+  `recordNumber2.value`), 312 = Date, 6 = Report Status, 7 = Observation Type
+  (multi-select → `normalizeFieldToString` joins values), 8 = Report Description,
+  10 = Resolution
+- FIDs 8 and 10 are Quickbase "log entries" fields: entries are headed by a
+  bracketed `[MM-DD-YYYY h:mm AM Author]` marker. `parseLogEntries()` splits
+  them (brackets without a valid timestamp+author stay as body text;
+  unmarked text is kept as an untimestamped entry), `mergeLogEntries()`
+  merges both fields sorted oldest→newest per record (untimestamped entries
+  sort at the record's FID 312 date). Entries are labeled OBSERVATION
+  (primary) / RESOLUTION (success) with the raw header shown verbatim.
+- Gate = `canViewObservations` getter: requires residentData, NOT `isResident`
+  (participant login) and NOT `isStaff` (staff-profile view); also blocks regular
+  participant-login sessions via `userService.getParticipantInfo()`
+  (`recordId`/`email` set + `isStaff` false) so a stale/deep-linked route can't
+  leak observations. Senior Staff participant logins (info.isStaff) stay
+  authorized when viewing a resident.
+- Loads in ngOnInit (nav-state path) + the residentData-BehaviorSubject fallback,
+  deduped by participant id (`observationsLoadedFor`); `ionViewWillEnter` calls
+  `refreshRecentObservations()` — note `/home/resident-detail/:id` sits in a
+  plain `<router-outlet>` so the hook never fires there; away/back navigation
+  recreates the component anyway (ngOnInit refetches). Date parsed with a local
+  `parseQbDate` copy (YYYY-MM-DD / MM-DD-YYYY) before the `date` pipe.
+- Server-side note: `functions/index.js` `quickbaseProxy` performs no auth or
+  table allowlisting (no Firebase Auth in app) — all observation access control
+  is the client-side gate above, consistent with existing architecture.
+
 ### Still open
 - Correct FID for task house-name display (36 is unpopulated in new schema)
 - `status-overdue` CSS class keys on `.includes('Due')` — 'Incomplete' won't trigger it

@@ -121,6 +121,42 @@
 </ion-card-content>
 </ion-card>
 
+<!-- Recent Observations: read-only, restricted to House Leader / staff sessions
+     viewing a resident (canViewObservations). Never rendered for participant logins. -->
+<ion-card *ngIf="canViewObservations" class="observations-card">
+  <ion-card-header class="ion-text-center">
+    Recent Observations (Last 60 Days)
+  </ion-card-header>
+  <ion-card-content>
+    <div *ngIf="observationsLoading" style="text-align:center;color:var(--ion-color-medium);font-size:13px">
+      <ion-spinner name="crescent"></ion-spinner>
+      <p>Loading observations…</p>
+    </div>
+    <p *ngIf="!observationsLoading && observationsError" style="text-align:center;color:var(--ion-color-medium);font-size:13px">
+      Unable to load observations — return to this page to retry.
+    </p>
+    <p *ngIf="!observationsLoading && !observationsError && recentObservations.length === 0" style="text-align:center;color:var(--ion-color-medium);font-size:13px">
+      No observations recorded in the last 60 days.
+    </p>
+    <div *ngFor="let obs of recentObservations; let first = first" style="text-align:left">
+      <hr *ngIf="!first" style="margin:12px 0">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px">
+        <span style="font-size:13px;font-weight:600">{{ obs.date ? (obs.date | date:'MMM d, y') : 'No date' }}</span>
+        <span *ngIf="obs.status" style="font-size:12px;color:var(--ion-color-medium);text-align:right">{{ obs.status | extractText }}</span>
+      </div>
+      <div *ngIf="obs.type" style="margin-top:4px;font-size:14px;font-weight:700;color:var(--ion-color-primary)">{{ obs.type | extractText }}</div>
+      <div *ngFor="let entry of obs.entries" style="margin-top:8px">
+        <div>
+          <span [style.color]="entry.kind === 'resolution' ? 'var(--ion-color-success)' : 'var(--ion-color-primary)'"
+                style="font-size:10px;font-weight:700;letter-spacing:0.5px">{{ entry.kind === 'resolution' ? 'RESOLUTION' : 'OBSERVATION' }}</span>
+          <span *ngIf="entry.header" style="font-size:11px;color:var(--ion-color-medium);margin-left:8px">{{ entry.header }}</span>
+        </div>
+        <div *ngIf="entry.body" style="font-size:13px;line-height:1.4;white-space:pre-wrap;word-wrap:break-word">{{ entry.body | extractText }}</div>
+      </div>
+    </div>
+  </ion-card-content>
+</ion-card>
+
 <!-- Display Announcements if isResident is true -->
 <div *ngIf="isResident && !isStaff && announcements.length > 0">
   <ion-card *ngFor="let announcement of announcements.slice().reverse()" class="announcement-card">
