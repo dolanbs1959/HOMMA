@@ -133,3 +133,26 @@ AND {326.EX.'Incomplete'}`. Select: [3, 326, 32, 8, 36, 47, 15, 263].
 - Observation reports
 - Resident updates
 - Transport requests
+
+## Cloud Build release channel validation (maintenance item, due before 2027-03-28)
+
+- Google Cloud Build changes its default worker VM release channel effective
+  2027-03-28: Docker Engine 20.10 → 29, Debian 11 → 13.
+  Reference: https://cloud.google.com/build/docs/release-channels
+- Repo has no cloudbuild.yaml, Dockerfile, or custom Cloud Build triggers —
+  deploys are `firebase deploy --only functions` (GitHub Actions
+  `deploy-staging.yml`) using Google-managed buildpacks, so exposure is low:
+  no docker CLI usage, no native modules (no node-gyp) in functions deps,
+  Node 22 runtime on Debian 13 workers.
+- `firebase deploy` does not expose a `--release-channel` option (that flag only
+  exists on `gcloud builds submit` / trigger configs, which this repo doesn't
+  use). Validation therefore requires a real deploy on the new worker image.
+- Action item: before 2027-03-28 (ideally once the regular channel is the
+  default or Google publishes an opt-in window), run a staging deploy via the
+  `deploy-staging.yml` workflow and confirm the function build succeeds on the
+  new worker VM. If it fails, options are pinning a cloudbuild.yaml with
+  `options.releaseChannel` or engaging Firebase support for the managed build.
+- Related: `@google-cloud/storage` floor is pinned at `^7.19.0` via
+  functions/package.json `overrides` (resolved 7.22.0, firebase-admin stays on
+  12.7.0) for Google's default end-to-end checksum validation. Do not remove
+  the override without confirming the resolved version stays ≥ 7.19.0.
