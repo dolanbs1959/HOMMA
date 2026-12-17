@@ -1996,7 +1996,7 @@ getPendingArrivals(savedRecordNumber: number | { value: number }): Observable<an
 
   const body = {
   from: this.queryResidentTableId,
-  select: [3, 692, 72, 116, 576, 150, 191, 7],
+  select: [3, 692, 72, 116, 576, 150, 191, 7, 195, 854, 853, 852, 856],
   where: `{692.EX.${actualRecordNumber}}AND{7.CT.'Pending New Arrival'}`,
   options: {
     skip: 0,
@@ -2042,8 +2042,12 @@ postDataForPendingArrivals(body: any) {
           'residentAge': record['576'],
           'SOLevel': record['150'],
           'ParticipantStatus': record['7'],
-          'PRD': record['191']
-          // Add other fields as needed
+          'PRD': record['191'],
+          'comingFrom': record['195'],
+          'verifiedPickupDate': record['854'],
+          'pickupTime': record['853'],
+          'pickupLocation': record['852'],
+          'transpoNotes': record['856']
         }));
       } else {
         return [];

@@ -107,6 +107,56 @@ export class ParticipantsPage implements OnInit, OnDestroy {
     return String(value || '').trim();
   }
 
+  // Pending New Arrivals detail-table helpers. Quickbase returns each field as
+  // a {value: ...} object; normalizeFieldToString flattens scalars and
+  // multi-select arrays into a display string.
+  pendingText(field: any): string {
+    return this.quickbaseService.normalizeFieldToString(field).trim();
+  }
+
+  // Transpo notes can be multi-line (and occasionally rich text); convert tags
+  // to line breaks so the pre-wrap cell renders them as readable text.
+  pendingNotes(field: any): string {
+    const text = this.pendingText(field);
+    if (!/<[a-z!/][^>]*>/i.test(text)) return text;
+    const withBreaks = text
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(p|div|li|ul|ol|tr|table)>/gi, '\n');
+    const doc = new DOMParser().parseFromString(withBreaks, 'text/html');
+    return (doc.body.textContent || '')
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
+  // Formats a Quickbase date field as MM-dd-yyyy; '' when empty so the
+  // template can fall back to TBD.
+  formatPickupDate(field: any): string {
+    let parsed = this.parseQbDate(field);
+    if (!(parsed instanceof Date) && typeof parsed === 'string' && parsed.trim()) {
+      const fallback = new Date(parsed);
+      if (!isNaN(fallback.getTime())) parsed = fallback;
+    }
+    if (!(parsed instanceof Date) || isNaN(parsed.getTime())) return '';
+    const mm = ('0' + (parsed.getMonth() + 1)).slice(-2);
+    const dd = ('0' + parsed.getDate()).slice(-2);
+    return `${mm}-${dd}-${parsed.getFullYear()}`;
+  }
+
+  // Quickbase date fields arrive as 'YYYY-MM-DD' (or occasionally 'MM-DD-YYYY').
+  // Parse them as a local date so the rendered day doesn't shift due to
+  // UTC-midnight interpretation.
+  private parseQbDate(value: any): any {
+    const s = typeof value === 'string' ? value : (value && typeof value === 'object' ? value.value : value);
+    if (typeof s === 'string') {
+      let m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+      if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+      m = /^(\d{2})-(\d{2})-(\d{4})$/.exec(s);
+      if (m) return new Date(+m[3], +m[1] - 1, +m[2]);
+    }
+    return s;
+  }
+
   private resolveHouseLeaderRecordId(): string {
     const resident = this.selectedResident || {};
     const candidates = [

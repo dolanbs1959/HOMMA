@@ -40,9 +40,31 @@
               button
               (click)="selectResident(resident, true)"
               [class.selected]="selectedResident === resident">
-      <ion-label>
+      <ion-label class="ion-text-wrap pending-arrival">
         <h2>{{ resident.residentFullName.value }}</h2>
         <p>Age: {{ resident.residentAge.value }} — Level: {{ resident.SOLevel.value }} — PRD: {{ resident.PRD.value ? (resident.PRD.value | date:'MM-dd-yyyy') : 'TBD' }}</p>
+        <table class="pending-details">
+          <tr>
+            <td class="pending-label">Coming From</td>
+            <td class="pending-value">{{ pendingText(resident.comingFrom) || '—' }}</td>
+          </tr>
+          <tr>
+            <td class="pending-label">Verified Pick-Up Date</td>
+            <td class="pending-value">{{ formatPickupDate(resident.verifiedPickupDate) || 'TBD' }}</td>
+          </tr>
+          <tr>
+            <td class="pending-label">Pick-Up Time</td>
+            <td class="pending-value">{{ pendingText(resident.pickupTime) || 'TBD' }}</td>
+          </tr>
+          <tr>
+            <td class="pending-label">Pick-Up Location</td>
+            <td class="pending-value">{{ pendingText(resident.pickupLocation) || 'TBD' }}</td>
+          </tr>
+          <tr>
+            <td class="pending-label">Transpo Notes</td>
+            <td class="pending-value pending-notes">{{ pendingNotes(resident.transpoNotes) || '—' }}</td>
+          </tr>
+        </table>
       </ion-label>
     </ion-item>
 

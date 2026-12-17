@@ -39,6 +39,45 @@ ion-item {
   }
 }
 
+// Pending New Arrivals: compact two-column detail table inside each item.
+// Colors come from Ionic theme variables so light/dark modes both work.
+.pending-details {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12px;
+  line-height: 1.35;
+
+  td {
+    padding: 4px 0;
+    vertical-align: top;
+    border-top: 1px solid rgba(128, 128, 128, 0.2);
+  }
+
+  tr:first-child td {
+    border-top: none;
+    padding-top: 0;
+  }
+}
+
+.pending-label {
+  width: 40%;
+  padding-right: 10px;
+  font-weight: 600;
+  color: var(--ion-color-medium);
+}
+
+.pending-value {
+  color: var(--ion-text-color);
+  overflow-wrap: anywhere;
+}
+
+.pending-notes {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .participant-actions-footer {
   --background: transparent;
   --border: none;
